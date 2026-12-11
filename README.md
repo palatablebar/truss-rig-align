@@ -24,6 +24,9 @@ PYTHONPATH=src python3 -m truss_rig_align.cli bench --items 600 --batches 12
 # 运行五态等价性、乐观锁并发冲突与版本回滚隔离重放
 PYTHONPATH=src python3 -m truss_rig_align.cli fault-replay
 
+# 提交合成批次并查看发榜/推迟决策与预算依据
+PYTHONPATH=src python3 -m truss_rig_align.cli board --items 36 --latency-budget-ms 250
+
 # 启动纯标准库 HTTP JSON 服务（默认监听 0.0.0.0:8000）
 PYTHONPATH=src python3 -m truss_rig_align.cli serve --host 127.0.0.1 --port 8000
 ```
@@ -51,7 +54,9 @@ PYTHONPATH=src python3 -m truss_rig_align.cli serve --host 127.0.0.1 --port 8000
 - `GET /api/v1/rigging/audit?limit=50`：查询 WAL 审计日志（发版、提交、撤回、回滚事件）。
 - `POST /api/v1/rigging/rules`：携带 `expected_version` 乐观锁发布新安全荷载规则版本。
 - `POST /api/v1/rigging/rollback`：回滚至历史规则版本，作废高版本检查点并同步清理下游缓存。
-- `POST /api/v1/rigging/retract`：针对指定批次执行迟到候选撤回并更新在线累加状态。
+- `POST /api/v1/rigging/retract`：撤回指定批次（省略 `candidate_ids` 即整批撤回）并更新在线累加状态；未到达批次登记墓碑，重传不会回流。
+- `GET /api/v1/rigging/board`：查看在线推荐榜单与最近一次发榜/推迟决策。
+- `GET /api/v1/rigging/publications`：查印发榜/推迟决策的预算依据历史。
 
 详细设计文档与接口契约见 [docs/DESIGN.md](docs/DESIGN.md) 与 [docs/SPEC.md](docs/SPEC.md)。
 

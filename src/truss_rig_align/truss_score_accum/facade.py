@@ -51,6 +51,30 @@ class TrussScoreAccumulatorService:
     def discarded_stale_samples(self) -> int:
         return self._discarded_stale_samples
 
+    def restore_snapshot(
+        self,
+        weights: WeightVector,
+        g_fit_fp: int,
+        g_load_fp: int,
+        g_moment_fp: int,
+        g_ecc_fp: int,
+        sample_count: int,
+    ) -> None:
+        """Restore optimizer weights and uncommitted gradients after an aborted commit."""
+        self._weights = WeightVector(
+            weight_fit=weights.weight_fit,
+            weight_load_balance=weights.weight_load_balance,
+            weight_moment_margin=weights.weight_moment_margin,
+            weight_eccentricity_penalty=weights.weight_eccentricity_penalty,
+            step=weights.step,
+            rule_version=self._config.rule_version,
+        )
+        self._buffer.g_fit_fp = g_fit_fp
+        self._buffer.g_load_fp = g_load_fp
+        self._buffer.g_moment_fp = g_moment_fp
+        self._buffer.g_ecc_fp = g_ecc_fp
+        self._buffer.sample_count = sample_count
+
     def effective_learning_rate(self, step: int | None = None) -> float:
         """Inverse-time learning-rate decay schedule."""
         cur_step = self._weights.step if step is None else step

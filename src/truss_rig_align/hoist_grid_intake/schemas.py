@@ -32,6 +32,23 @@ class HoistCandidate:
     is_padding: bool = False
     shard_id: str = "shard-0"
 
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize the raw candidate for stable retransmission digests."""
+        return {
+            "candidate_id": self.candidate_id,
+            "span_id": self.span_id,
+            "hoist_point_id": self.hoist_point_id,
+            "event_ts": self.event_ts,
+            "dead_load_kn": self.dead_load_kn,
+            "bending_moment_knm": self.bending_moment_knm,
+            "eccentricity_ratio": self.eccentricity_ratio,
+            "rigging_fit_score": self.rigging_fit_score,
+            "rated_capacity_kn": self.rated_capacity_kn,
+            "slot_status": self.slot_status.value,
+            "is_padding": self.is_padding,
+            "shard_id": self.shard_id,
+        }
+
     @classmethod
     def from_dict(cls, payload: dict[str, Any]) -> HoistCandidate:
         """Construct a candidate record from a JSON-like mapping."""

@@ -37,6 +37,37 @@ class FixedPointEntry:
         """Canonical descending score key with deterministic lexicographic tie-breaks."""
         return (-self.score_fp, self.span_id, self.candidate_id)
 
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize the exact integer contribution for durable batch payloads."""
+        return {
+            "candidate_id": self.candidate_id,
+            "span_id": self.span_id,
+            "hoist_point_id": self.hoist_point_id,
+            "score_fp": self.score_fp,
+            "z_load_fp": self.z_load_fp,
+            "z_moment_fp": self.z_moment_fp,
+            "utilization_ratio": self.utilization_ratio,
+            "eccentricity_ratio": self.eccentricity_ratio,
+            "base_fit_score": self.base_fit_score,
+            "rule_version": self.rule_version,
+        }
+
+    @classmethod
+    def from_dict(cls, payload: dict[str, Any]) -> FixedPointEntry:
+        """Rebuild a fixed-point entry persisted by :meth:`to_dict`."""
+        return cls(
+            candidate_id=str(payload["candidate_id"]),
+            span_id=str(payload["span_id"]),
+            hoist_point_id=str(payload["hoist_point_id"]),
+            score_fp=int(payload["score_fp"]),
+            z_load_fp=int(payload["z_load_fp"]),
+            z_moment_fp=int(payload["z_moment_fp"]),
+            utilization_ratio=float(payload["utilization_ratio"]),
+            eccentricity_ratio=float(payload["eccentricity_ratio"]),
+            base_fit_score=float(payload["base_fit_score"]),
+            rule_version=int(payload["rule_version"]),
+        )
+
 
 @dataclass
 class ShardRankAccumulator:

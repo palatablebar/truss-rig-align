@@ -110,11 +110,60 @@ class SpanRankReducerService:
             acc.span_counts[entry.span_id] = acc.span_counts.get(entry.span_id, 0) + 1
         return acc
 
+    def add_entries(
+        self,
+        acc: ShardRankAccumulator,
+        entries: Iterable[FixedPointEntry],
+    ) -> ShardRankAccumulator:
+        """Fold already-quantized entries into an accumulator without re-quantizing.
+
+        Used for durable replay/restore where the exact integer contributions must be
+        bit-identical to the values produced at commit time.
+        """
+        if acc.rule_version != self._config.rule_version:
+            raise ValueError(
+                f"Accumulator version {acc.rule_version} != reducer version {self._config.rule_version}"
+            )
+        for entry in entries:
+            if entry.rule_version != acc.rule_version:
+                raise ValueError(
+                    f"Entry version {entry.rule_version} != accumulator version {acc.rule_version}"
+                )
+            if entry.candidate_id in acc.entries:
+                self.retract_candidate(acc, entry.candidate_id)
+            acc.entries[entry.candidate_id] = entry
+            acc.retracted_ids.discard(entry.candidate_id)
+            acc.total_score_fp += entry.score_fp
+            acc.total_z_load_fp += entry.z_load_fp
+            acc.total_z_moment_fp += entry.z_moment_fp
+            acc.record_count += 1
+            acc.span_score_fp[entry.span_id] = acc.span_score_fp.get(entry.span_id, 0) + entry.score_fp
+            acc.span_counts[entry.span_id] = acc.span_counts.get(entry.span_id, 0) + 1
+        return acc
+
     def retract_candidate(self, acc: ShardRankAccumulator, candidate_id: str) -> bool:
         """Exact fixed-point subtraction for late candidate retraction."""
         entry = acc.entries.pop(candidate_id, None)
         if entry is None:
             return False
+        self._subtract_entry(acc, entry)
+        acc.retracted_ids.add(candidate_id)
+        return True
+
+    def retract_many(
+        self,
+        acc: ShardRankAccumulator,
+        candidate_ids: Iterable[str],
+    ) -> list[str]:
+        """Retract any candidates that are still live and return the ones actually removed."""
+        removed: list[str] = []
+        for cid in candidate_ids:
+            if self.retract_candidate(acc, cid):
+                removed.append(cid)
+        return removed
+
+    @staticmethod
+    def _subtract_entry(acc: ShardRankAccumulator, entry: FixedPointEntry) -> None:
         acc.total_score_fp -= entry.score_fp
         acc.total_z_load_fp -= entry.z_load_fp
         acc.total_z_moment_fp -= entry.z_moment_fp
@@ -127,8 +176,6 @@ class SpanRankReducerService:
         else:
             acc.span_score_fp[entry.span_id] = span_total
             acc.span_counts[entry.span_id] = span_cnt
-        acc.retracted_ids.add(candidate_id)
-        return True
 
     def merge_accumulators(
         self,

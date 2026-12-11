@@ -9,7 +9,7 @@ from typing import Sequence
 
 from truss_rig_align.http_api import create_http_server
 from truss_rig_align.truss_parity_probe.facade import TrussParityProbeService
-from truss_rig_align.workflow import RiggingAlignmentWorkflow
+from truss_rig_align.workflow import BoardPublishPolicy, RiggingAlignmentWorkflow
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -38,6 +38,19 @@ def build_parser() -> argparse.ArgumentParser:
     serve_cmd.add_argument("--host", default="0.0.0.0", help="Bind host address")
     serve_cmd.add_argument("--port", type=int, default=8000, help="Bind TCP port")
     serve_cmd.add_argument("--db-path", default=":memory:", help="SQLite WAL path")
+
+    board_cmd = sub.add_parser(
+        "board",
+        help="Submit a synthetic live batch and report the publish/defer decision with evidence",
+    )
+    board_cmd.add_argument("--db-path", default=":memory:", help="SQLite WAL path")
+    board_cmd.add_argument("--items", type=int, default=36, help="Synthetic candidate count")
+    board_cmd.add_argument("--latency-budget-ms", type=float, default=250.0, help="Publish latency budget")
+    board_cmd.add_argument("--max-live-candidates", type=int, default=50_000, help="Live board memory budget")
+    board_cmd.add_argument(
+        "--allow-publish-with-pending-retractions", action="store_true",
+        help="Permit publishing while fault-batch retractions are still unreconciled",
+    )
     return parser
 
 
@@ -85,6 +98,34 @@ def main(argv: Sequence[str] | None = None) -> int:
             server.server_close()
             wf.close()
         return 0
+
+    if args.command == "board":
+        wf = RiggingAlignmentWorkflow(
+            db_path=args.db_path,
+            publish_policy=BoardPublishPolicy(
+                latency_budget_ms=args.latency_budget_ms,
+                max_live_candidates=args.max_live_candidates,
+                allow_publish_with_pending_retractions=args.allow_publish_with_pending_retractions,
+            ),
+        )
+        try:
+            watermark = 1730000000.0
+            candidates = TrussParityProbeService().build_synthetic_candidates(
+                count=args.items, seed=9918, watermark_ts=watermark, include_anomalies=True
+            )
+            res = wf.submit_batch("board-cli-batch-001", candidates, watermark_ts=watermark)
+            _emit_json(
+                {
+                    "active_rule_version": res["rule_version"],
+                    "decision": res["board"]["decision"],
+                    "reason": res["board"]["reason"],
+                    "publication": res["board"],
+                    "live_candidate_count": wf.get_state()["live_board"]["candidate_count"],
+                }
+            )
+            return 0 if res["board"]["decision"] in ("publish", "defer") else 1
+        finally:
+            wf.close()
 
     parser.print_help(sys.stderr)
     return 2

@@ -57,10 +57,21 @@ Interfaces:                              cli.py       http_api.py
 - 对通过审核的候选计算归一化指数权重时，统一减去最大分值并截断极小负偏移，确保在极大正负分值下无上溢、无全零下溢，且权重和严格归一。
 
 ### 3.6 SQLite WAL 乐观锁与版本传播 (`rigging_ver_wal` & `workflow.py`)
-- WAL 模式配合 `BEGIN IMMEDIATE` 事务保护 `rigging_rules`、`hoist_commits` 与 `rank_checkpoints`。
+- WAL 模式配合 `BEGIN IMMEDIATE` 事务保护 `rigging_rules`、`hoist_commits`、`rank_checkpoints` 与 `rank_publications`。
 - 新规则发布与回滚均要求提供 `expected_version`，发生并发抢写时抛出 `OptimisticLockError`（HTTP 409）。
-- 同 `batch_key` + 同摘要重放返回幂等结果；同 `batch_key` + 异摘要触发 `IdempotencyConflictError`。
+- 同 `batch_key` + 同载荷摘要（顺序无关）重放返回幂等结果；同 `batch_key` + 异载荷由 HTTP 层返回 `409`（`IdempotencyConflictError`）。
 - 规则版本变更由 `workflow.py` 同步传播至 `rig_load_scaler`、`span_rank_reducer`、`truss_score_accum` 与 `overload_rank_gate` 四个下游模块。
+
+### 3.7 幂等重传、按批撤回与重启恢复 (`hoist_commits` / `workflow.py`)
+- 每次提交持久化该批的 `10^9` 定点条目载荷（`entries_json`）与请求载荷摘要（`request_digest`），撤回以墓碑与 `retracted_ids` 记录。
+- 提交采用“先算后写”：在线榜单与排序权重仅在 WAL 事务提交成功后推进；冲突或异常时回滚内存快照，因此冲突被拒的批次不会改变推荐与权重。
+- 整批撤回不带候选清单：从 WAL 当前规则纪元按 `commit_seq` 重放未撤回条目，结果与从未接收该批逐位一致；撤回后的重传只返回回执并留痕，不再进入榜单。
+- 撤回可先于批次到达（现场故障批次可能尚未对齐），登记墓碑并在批次到达时标记 `resolved`、留下 `batch_after_tombstone` 审计；未对账墓碑会阻止发榜。
+- 启动时按当前纪元的持久化条目与撤回墓碑重建固定点累加器、权重与水位，因此重启后推荐与对账结果与重启前一致。
+
+### 3.8 发榜预算与决策依据
+- `BoardPublishPolicy` 定义延迟预算（`latency_budget_ms`）、单批与在线候选内存预算、以及“存在未对账撤回时是否允许发榜”。
+- 决策条件满足时发榜，否则推迟；两种结果都写入 `rank_publications` 与审计日志，包含耗时、在线规模、预算阈值与墓碑数，便于高峰装台期间追溯“为何发/延榜”。
 
 ## 4. 第二阶段演进挂钩 (Phase-2 Extension Hooks)
 

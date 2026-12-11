@@ -46,9 +46,20 @@ class BatchCommitRecord:
     status: str = "committed"
     idempotent_replay: bool = False
     created_ts: float = 0.0
+    epoch: int = 1
+    applied_step: bool = True
+    fully_retracted: bool = False
+    tombstone: bool = False
+    resolved: bool = False
+    request_digest: str = ""
+    entries: tuple[dict[str, Any], ...] = ()
+    retracted_ids: tuple[str, ...] = ()
 
     def to_dict(self) -> dict[str, Any]:
-        return asdict(self)
+        data = asdict(self)
+        data["entries"] = [dict(e) for e in self.entries]
+        data["retracted_ids"] = list(self.retracted_ids)
+        return data
 
 
 @dataclass(frozen=True)
@@ -92,6 +103,7 @@ class RollbackResult:
     active_rule: RiggingRuleRecord
     invalidated_checkpoints: int
     restored_checkpoint: RankCheckpoint | None
+    restored_weights: dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -102,3 +114,40 @@ class RollbackResult:
                 self.restored_checkpoint.to_dict() if self.restored_checkpoint else None
             ),
         }
+
+
+@dataclass(frozen=True)
+class RankPublication:
+    """Durable audit evidence for a recommendation publish/defer decision."""
+
+    publication_id: int
+    rule_version: int
+    decision: str
+    reason: str
+    digest: str
+    candidate_count: int
+    metrics: dict[str, Any] = field(default_factory=dict)
+    created_ts: float = 0.0
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "publication_id": self.publication_id,
+            "rule_version": self.rule_version,
+            "decision": self.decision,
+            "reason": self.reason,
+            "digest": self.digest,
+            "candidate_count": self.candidate_count,
+            "metrics": dict(self.metrics),
+            "created_ts": self.created_ts,
+        }
+
+
+@dataclass(frozen=True)
+class LiveStateAnchor:
+    """Rule-change epoch anchor used to rebuild the live recommendation after restart."""
+
+    epoch: int
+    base_weights: dict[str, Any]
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"epoch": self.epoch, "base_weights": dict(self.base_weights)}

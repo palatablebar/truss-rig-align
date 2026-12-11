@@ -48,6 +48,16 @@ API_ROUTES: tuple[dict[str, str], ...] = (
         "path": "/api/v1/rigging/retract",
         "summary": "Retract late hoist candidates and mark batch retracted in WAL",
     },
+    {
+        "method": "GET",
+        "path": "/api/v1/rigging/board",
+        "summary": "Inspect the live recommendation board and publish/defer evidence",
+    },
+    {
+        "method": "GET",
+        "path": "/api/v1/rigging/publications",
+        "summary": "List durable board publish/defer decisions with budget metrics",
+    },
 )
 
 
@@ -88,6 +98,22 @@ class RiggingAPIRouter:
                 limit_str = query.get("limit", ["50"])[0]
                 limit = max(1, min(500, int(limit_str)))
                 return (HTTPStatus.OK, self._workflow.get_audit_log(limit=limit))
+            if upper_method == "GET" and path == "/api/v1/rigging/board":
+                state = self._workflow.get_state()
+                return (
+                    HTTPStatus.OK,
+                    {
+                        "rule_version": state["active_rule"]["version"],
+                        "board": state["live_board"],
+                        "latest_publication": state["latest_publication"],
+                        "pending_fault_retractions": state["pending_fault_retractions"],
+                        "publish_policy": state["publish_policy"],
+                    },
+                )
+            if upper_method == "GET" and path == "/api/v1/rigging/publications":
+                limit_str = query.get("limit", ["50"])[0]
+                limit = max(1, min(500, int(limit_str)))
+                return (HTTPStatus.OK, self._workflow.get_publications(limit=limit))
 
             if upper_method == "POST":
                 payload = self._decode_json_body(body_bytes)
@@ -155,13 +181,13 @@ class RiggingAPIRouter:
 
     def _handle_retract(self, payload: dict[str, Any]) -> dict[str, Any]:
         batch_key = str(payload["batch_key"])
-        raw_ids = payload.get("candidate_ids", [])
-        if not isinstance(raw_ids, list):
-            raise ValueError("'candidate_ids' must be a list of strings")
+        raw_ids = payload.get("candidate_ids")
+        if raw_ids is not None and not isinstance(raw_ids, list):
+            raise ValueError("'candidate_ids' must be a list of strings when provided")
         reason = str(payload.get("reason", "late_shard_correction"))
         return self._workflow.retract_candidates(
             batch_key=batch_key,
-            candidate_ids=[str(cid) for cid in raw_ids],
+            candidate_ids=None if raw_ids is None else [str(cid) for cid in raw_ids],
             reason=reason,
         )
 

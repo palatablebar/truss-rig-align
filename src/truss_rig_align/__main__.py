@@ -14,7 +14,7 @@ def _resolve_default_argv(raw_argv: Sequence[str]) -> list[str]:
     if raw_argv:
         return list(raw_argv)
     default_cmd = os.environ.get("TRUSS_RIG_DEFAULT_CMD", "demo").strip()
-    if default_cmd in ("demo", "bench", "fault-replay", "serve"):
+    if default_cmd in ("demo", "bench", "fault-replay", "serve", "board"):
         return [default_cmd]
     return ["demo"]
 
